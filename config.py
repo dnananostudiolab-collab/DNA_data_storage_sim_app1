@@ -31,8 +31,14 @@ AUDIO_KINDS = {"wav", "mp3", "flac", "ogg", "opus_ogg"}
 VIDEO_KINDS = {"mp4", "avi", "mkv_webm"}
 
 MAPPING_OPTIONS = [
-    "Simple Mapping", "RINF_B4_A", "RINF_B4_B", "RINF_B4_C", "RINF_B4_D",
-    "RINF_B16", "R2_B15", "R1_B12", "R1_B12_V2", "R0_B9",
+    "Simple Mapping",
+    "RINF_B16", "R2_B15", "R1_B12", "R0_B9",
     "RINF_P8", "R1_P8",
-    "RINF_B16_LEGACY", "R2_B15_LEGACY", "R1_B12_LEGACY", "R0_B9_LEGACY",
 ]
+
+# MAPPING_OPTIONS = [
+#     "Simple Mapping", "RINF_B4_A", "RINF_B4_B", "RINF_B4_C", "RINF_B4_D",
+#     "RINF_B16", "R2_B15", "R1_B12", "R1_B12_V2", "R0_B9",
+#     "RINF_P8", "R1_P8",
+#     "RINF_B16_LEGACY", "R2_B15_LEGACY", "R1_B12_LEGACY", "R0_B9_LEGACY",
+# ]
