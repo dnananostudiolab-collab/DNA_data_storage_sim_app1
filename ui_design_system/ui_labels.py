@@ -120,25 +120,43 @@ METRICS = {
 # Mapping display names
 # -----------------------------------------------------------------------------
 
-MAPPING_DISPLAY = {
-    "Simple Mapping": "SM",
-    "RINF_B16": "R∞",
-    "R2_B15": "R2",
-    "R1_B12": "R1",
-    "R0_B9": "R0",
-    "New Design": "Protected Design",
-    "Reed-Solomon": "Reed-Solomon",
-}
+MAPPING_DISPLAY = {'Simple Mapping': 'SM',
+ 'RINF_B16': 'R∞-B16',
+ 'R2_B15': 'R₂-B15 (corrected)',
+ 'R1_B12': 'R₁-B12 (V1)',
+ 'R1_B12_V2': 'R₁-B12 (V2)',
+ 'R0_B9': 'R₀-B9 (corrected)',
+ 'RINF_P8': 'R∞-P8',
+ 'R1_P8': 'R₁-P8 (lossy / experimental)',
+ 'RINF_B4_A': 'R∞-B4 A',
+ 'RINF_B4_B': 'R∞-B4 B',
+ 'RINF_B4_C': 'R∞-B4 C',
+ 'RINF_B4_D': 'R∞-B4 D',
+ 'RINF_B16_LEGACY': 'RINF_B16 (legacy sorted)',
+ 'R2_B15_LEGACY': 'R2_B15 (legacy sorted)',
+ 'R1_B12_LEGACY': 'R1_B12 (legacy sorted)',
+ 'R0_B9_LEGACY': 'R0_B9 (legacy sorted)',
+ 'New Design': 'Protected Design',
+ 'Reed-Solomon': 'Reed-Solomon'}
 
-MAPPING_ORDER = [
-    "Simple Mapping",
-    "RINF_B16",
-    "R2_B15",
-    "R1_B12",
-    "R0_B9",
-    "New Design",
-    "Reed-Solomon",
-]
+MAPPING_ORDER = ['Simple Mapping',
+ 'RINF_B16',
+ 'R2_B15',
+ 'R1_B12',
+ 'R1_B12_V2',
+ 'R0_B9',
+ 'RINF_P8',
+ 'R1_P8',
+ 'RINF_B4_A',
+ 'RINF_B4_B',
+ 'RINF_B4_C',
+ 'RINF_B4_D',
+ 'RINF_B16_LEGACY',
+ 'R2_B15_LEGACY',
+ 'R1_B12_LEGACY',
+ 'R0_B9_LEGACY',
+ 'New Design',
+ 'Reed-Solomon']
 
 # -----------------------------------------------------------------------------
 # Data source names
