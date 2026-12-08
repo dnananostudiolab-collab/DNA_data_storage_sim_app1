@@ -91,6 +91,36 @@ def _rinf_decode_bytes_direct(dna_text: str) -> bytes:
     return bytes((payload[i] << 4) | payload[i + 1] for i in range(0, len(payload), 2))
 
 
+def _reference_b16_encode(data):
+    table = dna_codec.TABLES["RINF_B16"]
+    prev = "TA"
+    out = []
+    prev = table[prev][1]
+    out.append(prev)
+    for b in data:
+        for digit in (b >> 4, b & 15):
+            prev = table[prev][digit]
+            out.append(prev)
+    return "".join(out)
+
+
+def _reference_b16_decode(dna):
+    dna = dna_codec.clean_dna_text(dna)
+    if len(dna) < 2 or (len(dna)-2)%4:
+        raise ValueError("Invalid RINF_B16 length")
+    table = dna_codec.TABLES["RINF_B16"]
+    inverse = {s:{d:i for i,d in enumerate(row)} for s,row in table.items()}
+    prev = "TA"
+    digits = []
+    for i in range(0,len(dna),2):
+        d = dna[i:i+2]
+        digits.append(inverse[prev][d])
+        prev = d
+    if digits[0] != 1:
+        raise ValueError("Corrupted RINF_B16 leading digit")
+    return bytes((digits[i]<<4)|digits[i+1] for i in range(1,len(digits),2))
+
+
 def mapping_to_config(mapping_name: str) -> Dict[str, Any]:
     if mapping_name == "Simple Mapping":
         return {
@@ -120,13 +150,13 @@ def encode_bytes_to_dna(data: bytes, mapping_name: str) -> Tuple[str, str, Dict[
             "bytes_len": len(data),
             "bits_preview_only": True,
         }
-    if mapping_name == "RINF_B16":
+    if mapping_name == "RINF_B16_LEGACY":
         dna = _rinf_encode_bytes_direct(data)
         bits_preview = _bits_preview_from_bytes(data)
         return dna, bits_preview, {
             "mapping": mapping_name,
             "mode": "TABLE_FAST",
-            "scheme_name": "RINF_B16",
+            "scheme_name": "RINF_B16_LEGACY",
             "init_dimer": "TA",
             "bits_len": len(data) * 8,
             "digits_len": len(dna) // 2,
@@ -134,8 +164,11 @@ def encode_bytes_to_dna(data: bytes, mapping_name: str) -> Tuple[str, str, Dict[
             "bits_preview_only": True,
         }
 
+    if mapping_name == "RINF_B16":
+        dna = _reference_b16_encode(data)
+        return dna, _bits_preview_from_bytes(data), {"mapping": mapping_name, "mode":"REFERENCE_TABLE_FAST", "scheme_name":mapping_name, "init_dimer":"TA", "bits_len":len(data)*8, "bytes_len":len(data), "digits_len":len(dna)//2, "bits_preview_only":True, "rule_version":"reference_v2"}
     bits = bytes_to_bitstring(data)
-    if bits == "":
+    if mapping_name.endswith("_LEGACY") and not bits:
         bits = "0"
 
     cfg = mapping_to_config(mapping_name)
@@ -154,6 +187,8 @@ def encode_bytes_to_dna(data: bytes, mapping_name: str) -> Tuple[str, str, Dict[
     )
     meta = {
         "mapping": mapping_name,
+        "rule_version": "legacy_v1" if mapping_name.endswith("_LEGACY") else "reference_v2",
+        "lossy": mapping_name == "R1_P8",
         "mode": cfg["mode"],
         "scheme_name": cfg["scheme_name"],
         "init_dimer": "TA",
@@ -177,7 +212,7 @@ def decode_dna_with_mapping(dna: str, mapping_name: str, codec_meta: Optional[Di
             "digits_len": len(dna_codec.clean_dna_text(dna)),
             "bits_preview_only": True,
         }
-    if mapping_name == "RINF_B16":
+    if mapping_name == "RINF_B16_LEGACY":
         data = _rinf_decode_bytes_direct(dna)
         bits_preview = _bits_preview_from_bytes(data)
         return data, bits_preview, {
@@ -191,6 +226,13 @@ def decode_dna_with_mapping(dna: str, mapping_name: str, codec_meta: Optional[Di
             "bits_preview_only": True,
         }
 
+    if mapping_name == "RINF_B16":
+        data = _reference_b16_decode(dna)
+        return data, _bits_preview_from_bytes(data), {"mapping":mapping_name,"mode":"REFERENCE_TABLE_FAST","bits_len":len(data)*8,"bytes_len":len(data),"pad_bits_to_byte":0,"bits_preview_only":True,"rule_version":"reference_v2"}
+    if mapping_name == "R1_P8":
+        bits, stats = dna_codec.decode_p8_bits(dna, mapping_name, allow_lossy=True, seed=0)
+        data, pad = bitstring_to_bytes(bits, pad_to_byte=False)
+        return data, bits, {"mapping":mapping_name,"bits_len":len(bits),"bytes_len":len(data),"pad_bits_to_byte":pad,**stats}
     cfg = mapping_to_config(mapping_name)
     bits, digits = dna_codec.decode_dna_to_bits(
         dna,
@@ -205,7 +247,7 @@ def decode_dna_with_mapping(dna: str, mapping_name: str, codec_meta: Optional[Di
         w_motif=0.0,
         ks=(4, 6),
     )
-    data, pad_bits = bitstring_to_bytes(bits, pad_to_byte=True)
+    data, pad_bits = bitstring_to_bytes(bits, pad_to_byte=mapping_name.endswith("_LEGACY"))
     meta = {
         "mapping": mapping_name,
         "bits_len": len(bits),
@@ -258,13 +300,15 @@ def validate_container(data: bytes, magic_kind: str) -> Tuple[bool, str]:
 
 def blind_decode_dna(dna_text: str) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
-    Decode DNA by trying the five visible mapping methods.
+    Decode DNA by trying the lossless mapping methods. R1-P8 is excluded.
     """
     dna = dna_codec.clean_dna_text(dna_text)
     rows: List[Dict[str, Any]] = []
     best: Optional[Dict[str, Any]] = None
 
     for mapping in MAPPING_OPTIONS:
+        if mapping == "R1_P8":
+            continue
         row: Dict[str, Any] = {"Mapping": mapping}
         try:
             data, bits, meta = decode_dna_with_mapping(dna, mapping)

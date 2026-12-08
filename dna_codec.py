@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import List, Dict, Tuple, Optional
 import hashlib, random, re
+from reference_rules import B_TABLES, B4_TABLES, P8_TABLES
 
 BASES = "ACGT"
 DIMERS = [a+b for a in BASES for b in BASES]  # 16 dimers
@@ -30,7 +31,7 @@ def clean_dna_text(dna_text: str) -> str:
 
 # ---------------- Bit <-> base digits ----------------
 def bits_to_base_digits(bits: str, base: int, prepend_one: bool=True) -> List[int]:
-    if not bits or any(c not in "01" for c in bits):
+    if (not bits and not prepend_one) or any(c not in "01" for c in bits):
         raise ValueError("bits must be a non-empty string of '0'/'1'")
     if prepend_one:
         bits = "1" + bits
@@ -215,12 +216,53 @@ def build_table_for_rule(rule_obj: Scheme) -> Dict[str, List[str]]:
         table[prev] = sorted(allowed)
     return table
 
-TABLES: Dict[str, Dict[str, List[str]]] = {
-    "RINF_B16": build_table_for_rule(RINF_B16()),
-    "R2_B15":   build_table_for_rule(R2_B15()),
-    "R1_B12":   build_table_for_rule(R1_B12()),
-    "R0_B9":    build_table_for_rule(R0_B9()),
-}
+# Preserve the previous app codec under explicitly versioned names.
+LEGACY_TABLES = {name + "_LEGACY": build_table_for_rule(scheme)
+                 for name, scheme in SCHEMES.items()}
+SCHEMES.update({name + "_LEGACY": scheme for name, scheme in list(SCHEMES.items())})
+
+class R1_B12_V2(Scheme):
+    name="R1_B12_V2"; base=12
+    def allowed_dimers(self, prev):
+        return [d for d in DIMERS if d[0] != prev[-1]]
+
+SCHEMES["R1_B12_V2"] = R1_B12_V2()
+TABLES = {**B_TABLES, **LEGACY_TABLES}
+
+# P8 uses fixed 4-bit groups, not integer radix conversion or a leading marker.
+# R1-P8 intentionally has ambiguous outputs; strict decoding refuses ambiguity.
+def encode_p8_bits(bits, name):
+    if len(bits) % 4 or any(c not in "01" for c in bits):
+        raise ValueError("P8 requires complete four-bit groups")
+    table = P8_TABLES[name]
+    return "".join(table[i % 8][int(bits[4*i:4*i+4], 2)] for i in range(len(bits)//4))
+
+def decode_p8_bits(dna, name, *, allow_lossy=False, seed=0):
+    dna = clean_dna_text(dna)
+    if len(dna) % 2:
+        raise ValueError("P8 requires complete dimers")
+    rng = random.Random(seed)
+    out = []
+    ambiguous = 0
+    repaired = 0
+    for i in range(len(dna)//2):
+        dimer = dna[2*i:2*i+2]
+        row = P8_TABLES[name][i % 8]
+        candidates = [j for j, d in enumerate(row) if d == dimer]
+        if not candidates and name == "R1_P8" and allow_lossy:
+            neighbors = sorted({d for d in row if sum(a != b for a,b in zip(d,dimer)) == 1})
+            if neighbors:
+                dimer = rng.choice(neighbors)
+                candidates = [j for j,d in enumerate(row) if d == dimer]
+                repaired += 1
+        if not candidates:
+            raise ValueError(f"Invalid P8 dimer {dimer} at position {i+1}")
+        if len(candidates) > 1:
+            ambiguous += 1
+            if not allow_lossy:
+                raise ValueError(f"Ambiguous R1-P8 dimer at position {i+1}; exact decoding is impossible")
+        out.append(f"{rng.choice(candidates) if len(candidates)>1 else candidates[0]:04b}")
+    return "".join(out), {"ambiguous_dimers": ambiguous, "repaired_dimers": repaired, "lossy": name == "R1_P8", "decode_seed": seed}
 
 # ---------------- ALGO ranking (deterministic) ----------------
 def _motif_penalty(prefix: str, dimer: str, ks=(4,6), window=80) -> float:
@@ -274,6 +316,17 @@ def encode_bits_to_dna(
     if mode == "SIMPLE":
         return simple_encode_bits_to_dna(bits)
 
+    if scheme_name in P8_TABLES:
+        dna = encode_p8_bits(bits, scheme_name)
+        return dna, [int(bits[i:i+4],2) for i in range(0,len(bits),4)]
+    if scheme_name in B4_TABLES:
+        digits = bits_to_base_digits(bits, 4, prepend_one=prepend_one)
+        prev = init_dimer[-1]
+        out = [prev]
+        for digit in digits:
+            prev = B4_TABLES[scheme_name][prev][digit]
+            out.append(prev)
+        return "".join(out), digits
     scheme = SCHEMES[scheme_name]
     base = scheme.base
     digits = bits_to_base_digits(bits, base, prepend_one=prepend_one)
@@ -301,7 +354,8 @@ def encode_bits_to_dna(
             next_dimer = ranked[d_enc]
 
         out.append(next_dimer)
-        prefix += next_dimer
+        if mode != "TABLE":
+            prefix += next_dimer
         prev = next_dimer
 
     return "".join(out), digits
@@ -322,6 +376,19 @@ def decode_dna_to_bits(
     if mode == "SIMPLE":
         return simple_decode_dna_to_bits(dna_text)
 
+    if scheme_name in P8_TABLES:
+        bits, _ = decode_p8_bits(dna_text, scheme_name)
+        return bits, [int(bits[i:i+4],2) for i in range(0,len(bits),4)]
+    if scheme_name in B4_TABLES:
+        dna = clean_dna_text(dna_text)
+        if not dna or dna[0] != init_dimer[-1]:
+            raise ValueError("Missing B4 initiator")
+        prev = dna[0]
+        digits = []
+        for nt in dna[1:]:
+            digits.append(B4_TABLES[scheme_name][prev].index(nt))
+            prev = nt
+        return base_digits_to_bits(digits, 4, remove_leading_one=remove_leading_one), digits
     scheme = SCHEMES[scheme_name]
     base = scheme.base
 
@@ -360,7 +427,8 @@ def decode_dna_to_bits(
             d = idx_enc
 
         digits.append(d)
-        prefix += dimer
+        if mode != "TABLE":
+            prefix += dimer
         prev = dimer
 
     bits = base_digits_to_bits(digits, base, remove_leading_one=remove_leading_one)

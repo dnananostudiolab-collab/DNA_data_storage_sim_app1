@@ -1475,6 +1475,8 @@ def render_panel_3_encoding() -> None:
                 key="encoding_mapping_select",
             )
 
+            if mapping == "R1_P8":
+                st.warning("R₁-P8 is intentionally lossy. Different 4-bit groups share a dimer. Exact file recovery is not guaranteed; use raw image pixels for denoising experiments.")
             if st.button(BUTTONS["run_dna_encoding"], key="run_encoding", type="primary", use_container_width=True):
                 dna, bits, meta = encode_bytes_to_dna(payload, mapping)
                 st.session_state.update({
@@ -1658,6 +1660,8 @@ def render_panel_5_decoding() -> None:
                 source_label, dna_text = _decode_source()
 
             c1, c2 = st.columns(2)
+            if mapping == "R1_P8":
+                st.warning("Experimental lossy decoding: ambiguous groups and invalid homodimers are resolved using fixed random seed 0. Output is not verified exact recovery.")
             c1.metric("DNA design", _display_mapping(mapping))
             c2.metric(METRICS["input_dna"], source_label)
             st.text_area("Input DNA payload preview", _preview_seq(dna_text, 600), height=120)
@@ -1715,6 +1719,9 @@ def render_panel_5_decoding() -> None:
             if data is None:
                 st.info(MESSAGES["run_decode_first"])
                 return
+            if mapping == "R1_P8":
+                stats = st.session_state.get("decoded_meta", {})
+                st.warning(f"Lossy candidate: {stats.get('ambiguous_dimers', 0)} ambiguous dimers; {stats.get('repaired_dimers', 0)} repaired dimers. File validity does not prove exact recovery.")
             m = st.session_state.get("decoded_magic")
             info = st.session_state.get("restored_info") or {}
             preview_path = info.get("preview_path") or info.get("file_path")
